@@ -136,7 +136,9 @@ public class ViewingService
     /// <summary>Просмотры пользователя вместе с фильмами; можно отфильтровать по статусу.</summary>
     public async Task<List<Viewing>> GetUserViewingsAsync(int userId, ViewingStatus? status = null)
     {
-        var query = _db.Viewings.Include(v => v.Movie).Where(v => v.UserID == userId);
+        var query = _db.Viewings.AsNoTracking()
+            .Include(v => v.Movie).ThenInclude(m => m.MovieGenres).ThenInclude(mg => mg.Genre)
+            .Where(v => v.UserID == userId);
         if (status is not null)
             query = query.Where(v => v.Status == status);
 
@@ -154,6 +156,17 @@ public class ViewingService
             .Where(v => v.MovieID == movieId && v.Status == ViewingStatus.Watched && v.Rating != null)
             .AverageAsync(v => (double?)v.Rating);
 
+    /// <summary>Средние рейтинги сразу для нескольких фильмов одним запросом. Фильмов без оценок в результате нет.</summary>
+    public async Task<Dictionary<int, double>> GetAverageRatingsAsync(IReadOnlyCollection<int> movieIds)
+    {
+        var rows = await _db.Viewings
+            .Where(v => movieIds.Contains(v.MovieID) && v.Status == ViewingStatus.Watched && v.Rating != null)
+            .GroupBy(v => v.MovieID)
+            .Select(g => new { MovieID = g.Key, Average = g.Average(v => (double?)v.Rating) })
+            .ToListAsync();
+
+        return rows.Where(r => r.Average != null).ToDictionary(r => r.MovieID, r => r.Average!.Value);
+    }
     private Task<Viewing?> FindAsync(int userId, int movieId) =>
         _db.Viewings.FirstOrDefaultAsync(v => v.UserID == userId && v.MovieID == movieId);
 } 

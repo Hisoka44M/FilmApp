@@ -1,0 +1,67 @@
+﻿<UserControl x:Class="FilmApp.Views.RecommendationsView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <UserControl.Resources>
+        <BooleanToVisibilityConverter x:Key="BoolToVis"/>
+    </UserControl.Resources>
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+
+        <StackPanel>
+            <TextBlock Text="Рекомендации" FontSize="30" FontWeight="SemiBold"
+                       Foreground="{StaticResource PrimaryBrush}"/>
+            <TextBlock Text="Фильмы, которые вы ещё не смотрели, но которые подходят вашим жанрам и режиссёрам."
+                       Foreground="{StaticResource GrayBrush}" Margin="0,4,0,0" TextWrapping="Wrap"/>
+        </StackPanel>
+
+        <TextBlock Grid.Row="1" Text="{Binding ErrorMessage}" Style="{StaticResource ErrorText}" Margin="2,12,0,0"
+                   Visibility="{Binding HasError, Converter={StaticResource BoolToVis}}"/>
+
+        <ScrollViewer Grid.Row="2" Margin="0,18,0,0" VerticalScrollBarVisibility="Auto"
+                      HorizontalScrollBarVisibility="Disabled">
+            <StackPanel>
+                <ItemsControl ItemsSource="{Binding Items}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Button Style="{StaticResource CardButton}" Margin="0,0,0,12"
+                                    HorizontalContentAlignment="Stretch"
+                                    Command="{Binding DataContext.OpenCommand,
+                                              RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                    CommandParameter="{Binding}">
+                                <Border Style="{StaticResource CardBorder}" Padding="14">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <Border Width="70" Height="105" CornerRadius="8" ClipToBounds="True"
+                                                Background="{StaticResource LightBrush}">
+                                            <Image Source="{Binding PosterUrl}" Stretch="UniformToFill"/>
+                                        </Border>
+                                        <StackPanel Grid.Column="1" Margin="16,0,0,0" VerticalAlignment="Center">
+                                            <TextBlock Text="{Binding Title}" FontSize="18" FontWeight="SemiBold"
+                                                       Foreground="{StaticResource PrimaryBrush}" TextWrapping="Wrap"/>
+                                            <TextBlock Text="{Binding YearText}" Foreground="{StaticResource GrayBrush}"
+                                                       Margin="0,2,0,0"/>
+                                            <TextBlock Text="{Binding MatchText}" FontSize="13"
+                                                       Foreground="{StaticResource PrimaryBrush}" Margin="0,8,0,0"/>
+                                        </StackPanel>
+                                    </Grid>
+                                </Border>
+                            </Button>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+
+                <TextBlock Foreground="{StaticResource GrayBrush}" FontSize="15" TextWrapping="Wrap" Margin="4,10,4,0"
+                           Text="Пока нечего рекомендовать. Отметьте несколько фильмов как просмотренные и поставьте им оценки, а в каталоге должны быть другие фильмы с похожими жанрами или режиссёрами."
+                           Visibility="{Binding IsEmpty, Converter={StaticResource BoolToVis}}"/>
+            </StackPanel>
+        </ScrollViewer>
+    </Grid>
+</UserControl>

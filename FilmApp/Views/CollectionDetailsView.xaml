@@ -1,0 +1,127 @@
+﻿<UserControl x:Class="FilmApp.Views.CollectionDetailsView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <UserControl.Resources>
+        <BooleanToVisibilityConverter x:Key="BoolToVis"/>
+
+        <!-- Карточка фильма: постер и информация под ним -->
+        <DataTemplate x:Key="MovieTileTemplate">
+            <Button Style="{StaticResource CardButton}" Margin="0,0,16,16"
+                    Command="{Binding DataContext.OpenMovieCommand,
+                              RelativeSource={RelativeSource AncestorType=UserControl}}"
+                    CommandParameter="{Binding}">
+                <Border Style="{StaticResource CardBorder}" Width="196" Padding="10">
+                    <StackPanel>
+                        <Border Height="250" CornerRadius="12" Background="{StaticResource BorderBrushSoft}">
+                            <Grid>
+                                <TextBlock Text="Нет обложки" Foreground="{StaticResource GrayBrush}"
+                                           HorizontalAlignment="Center" VerticalAlignment="Center"
+                                           Visibility="{Binding NoPoster, Converter={StaticResource BoolToVis}}"/>
+                                <Border CornerRadius="12">
+                                    <Border.Background>
+                                        <ImageBrush ImageSource="{Binding PosterUrl}" Stretch="UniformToFill"/>
+                                    </Border.Background>
+                                </Border>
+                            </Grid>
+                        </Border>
+                        <TextBlock Text="{Binding Title}" FontSize="14" FontWeight="SemiBold"
+                                   Foreground="{StaticResource PrimaryBrush}" TextWrapping="Wrap"
+                                   MaxHeight="40" Margin="2,10,2,0"/>
+                        <TextBlock Text="{Binding InfoText}" FontSize="12" Foreground="{StaticResource GrayBrush}"
+                                   TextTrimming="CharacterEllipsis" Margin="2,4,2,2"/>
+                    </StackPanel>
+                </Border>
+            </Button>
+        </DataTemplate>
+    </UserControl.Resources>
+
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Margin="0,0,8,0">
+            <Button Content="←  Назад" Command="{Binding BackCommand}" Style="{StaticResource SecondaryButton}"
+                    HorizontalAlignment="Left" Padding="18,8" Margin="0,0,0,16"/>
+
+            <TextBlock Text="{Binding Message}" Style="{StaticResource ErrorText}" Margin="2,0,0,14"
+                       Visibility="{Binding HasMessage, Converter={StaticResource BoolToVis}}"/>
+
+            <StackPanel Visibility="{Binding HasCollection, Converter={StaticResource BoolToVis}}">
+
+                <!-- Заголовок и кнопка редактирования -->
+                <Grid Margin="0,0,0,10">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <StackPanel>
+                        <TextBlock Text="{Binding Title}" FontSize="30" FontWeight="SemiBold"
+                                   Foreground="{StaticResource PrimaryBrush}" TextWrapping="Wrap"/>
+                        <TextBlock Text="{Binding DescriptionText}" Foreground="{StaticResource PrimaryBrush}"
+                                   TextWrapping="Wrap" Margin="0,4,0,0"
+                                   Visibility="{Binding HasDescription, Converter={StaticResource BoolToVis}}"/>
+                        <TextBlock Text="{Binding TotalText}" Foreground="{StaticResource GrayBrush}" Margin="0,4,0,0"/>
+                    </StackPanel>
+                    <Button Grid.Column="1" Content="✎  Редактировать" Command="{Binding EditCommand}"
+                            Style="{StaticResource PrimaryButton}" VerticalAlignment="Top" Margin="16,4,0,0"/>
+                </Grid>
+
+                <TextBlock Text="В подборке пока ничего нет. Нажмите «Редактировать», чтобы добавить фильмы или вложенные подборки."
+                           Foreground="{StaticResource GrayBrush}" FontSize="15" TextWrapping="Wrap" Margin="2,14,0,0"
+                           Visibility="{Binding IsEmpty, Converter={StaticResource BoolToVis}}"/>
+
+                <!-- Блоки вложенных подборок -->
+                <ItemsControl ItemsSource="{Binding Sections}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <StackPanel Margin="0,14,0,0">
+                                <Grid Margin="2,0,0,10">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding Name}" FontSize="22" FontWeight="SemiBold"
+                                                   Foreground="{StaticResource PrimaryBrush}"/>
+                                        <TextBlock Text="{Binding CountText}" Foreground="{StaticResource GrayBrush}"
+                                                   VerticalAlignment="Bottom" Margin="12,0,0,3"/>
+                                    </StackPanel>
+                                    <Button Grid.Column="1" Content="Открыть подборку  →"
+                                            Style="{StaticResource SecondaryButton}" Padding="14,7"
+                                            Command="{Binding DataContext.OpenCollectionCommand,
+                                                      RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                            CommandParameter="{Binding}"/>
+                                </Grid>
+
+                                <ItemsControl ItemsSource="{Binding Movies}" ItemTemplate="{StaticResource MovieTileTemplate}">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate>
+                                            <WrapPanel/>
+                                        </ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                </ItemsControl>
+
+                                <TextBlock Text="{Binding MoreText}" FontSize="12" Foreground="{StaticResource GrayBrush}"
+                                           Margin="2,0,0,0"
+                                           Visibility="{Binding ShowMore, Converter={StaticResource BoolToVis}}"/>
+                                <TextBlock Text="В этой подборке пока нет фильмов." Foreground="{StaticResource GrayBrush}"
+                                           Margin="2,0,0,0"
+                                           Visibility="{Binding IsEmpty, Converter={StaticResource BoolToVis}}"/>
+                            </StackPanel>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+
+                <!-- Собственные фильмы подборки -->
+                <TextBlock Text="Фильмы подборки" FontSize="22" FontWeight="SemiBold"
+                           Foreground="{StaticResource PrimaryBrush}" Margin="2,20,0,10"
+                           Visibility="{Binding ShowMoviesHeader, Converter={StaticResource BoolToVis}}"/>
+                <ItemsControl ItemsSource="{Binding Movies}" ItemTemplate="{StaticResource MovieTileTemplate}"
+                              Margin="0,14,0,0">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <WrapPanel/>
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                </ItemsControl>
+            </StackPanel>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

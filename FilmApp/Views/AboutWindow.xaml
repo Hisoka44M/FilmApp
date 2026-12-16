@@ -1,0 +1,29 @@
+﻿<Window x:Class="FilmApp.Views.AboutWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="О программе" Width="520" SizeToContent="Height" ResizeMode="NoResize"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
+        Background="{StaticResource LightBrush}" FontFamily="Segoe UI">
+    <Border Style="{StaticResource CardBorder}" Margin="20" Padding="28">
+        <StackPanel>
+            <TextBlock Text="Подбор фильмов" FontSize="26" FontWeight="SemiBold"
+                       Foreground="{StaticResource PrimaryBrush}"/>
+            <TextBlock x:Name="VersionText" Foreground="{StaticResource GrayBrush}" Margin="0,2,0,18"/>
+
+            <TextBlock Text="Тема курсового проекта" Style="{StaticResource FieldLabel}"/>
+            <TextBlock x:Name="TopicText" TextWrapping="Wrap" FontSize="15"
+                       Foreground="{StaticResource PrimaryBrush}" Margin="0,0,0,14"/>
+
+            <TextBlock Text="Автор" Style="{StaticResource FieldLabel}"/>
+            <TextBlock x:Name="AuthorText" TextWrapping="Wrap" FontSize="15"
+                       Foreground="{StaticResource PrimaryBrush}" Margin="0,0,0,14"/>
+
+            <TextBlock Text="Технологии" Style="{StaticResource FieldLabel}"/>
+            <TextBlock TextWrapping="Wrap" FontSize="14" Foreground="{StaticResource PrimaryBrush}" Margin="0,0,0,22"
+                       Text="C#, .NET 8, WPF (MVVM), Entity Framework Core, SQLite, внедрение зависимостей, Serilog, xUnit. Данные о фильмах загружаются из TMDB API."/>
+
+            <Button Content="Закрыть" IsDefault="True" IsCancel="True" Click="Close_Click"
+                    Style="{StaticResource PrimaryButton}" HorizontalAlignment="Right"/>
+        </StackPanel>
+    </Border>
+</Window>

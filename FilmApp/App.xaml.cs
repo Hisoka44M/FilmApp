@@ -10,6 +10,8 @@ using System.IO;
 using System.Net.Http;
 using System.Windows;
 using FilmApp.Services.Recommendations;
+using FilmApp.ViewModels;
+using FilmApp.Views;
 
 namespace FilmApp;
 
@@ -20,6 +22,15 @@ public partial class App : Application
 
     protected override void OnStartup(StartupEventArgs e)
     {
+        AppDomain.CurrentDomain.UnhandledException += (_, args) =>
+        Log.Fatal(args.ExceptionObject as Exception, "Необработанное исключение в приложении");
+
+        TaskScheduler.UnobservedTaskException += (_, args) =>
+        {
+            Log.Error(args.Exception, "Необработанное исключение в задаче");
+            args.SetObserved();
+        };
+
         base.OnStartup(e);
 
 
@@ -41,7 +52,6 @@ public partial class App : Application
 
             var config = new ConfigurationBuilder()
                 .SetBasePath(AppContext.BaseDirectory)
-                .AddJsonFile("appsettings.json", optional: true)
                 .AddJsonFile("appsettings.json", optional: true)
                 .AddJsonFile("appsettings.local.json", optional: true)
                 .Build();
@@ -73,7 +83,15 @@ public partial class App : Application
             services.AddTransient<CollectionService>();
             services.AddTransient<RecommendationService>();
             services.AddTransient<UserAdminService>();
+            services.AddTransient<MainViewModel>();
+            services.AddTransient<CatalogViewModel>();
             services.AddSingleton<UserSession>();
+            services.AddTransient<LoginViewModel>();
+            services.AddTransient<ImportViewModel>();
+            services.AddTransient<MyMoviesViewModel>();
+            services.AddTransient<CollectionsViewModel>();
+            services.AddTransient<RecommendationsViewModel>();
+            services.AddTransient<UsersViewModel>();
 
             Services = services.BuildServiceProvider();
 
@@ -85,16 +103,42 @@ public partial class App : Application
 
             Log.Information("Приложение запущено, база: {Db}", dbPath);
 
-            // Пока без окон: проверка, что всё поднимается
-            // new MainWindow().Show();
         }
         catch (Exception ex)
         {
-            Log.Fatal(ex, "Ошибка при запуске приложения");
-            MessageBox.Show("Не удалось запустить приложение. Подробности в журнале.",
+            Log.Fatal(ex, "Не удалось подготовить базу данных");
+            MessageBox.Show("Не удалось открыть базу данных. Подробности в журнале.\n" +
+                "%LocalAppData%\\FilmApp\\logs",
                 "Ошибка", MessageBoxButton.OK, MessageBoxImage.Error);
-            Shutdown(1);
+            Shutdown();
+            return;
         }
+        ShowLogin();
+    }
+
+    /// <summary>Показывает окно входа; после входа открывает главное окно, после выхода снова окно входа.</summary>
+    private void ShowLogin()
+    {
+        var loginViewModel = Services.GetRequiredService<LoginViewModel>();
+        var loginWindow = new LoginWindow(loginViewModel);
+
+        loginViewModel.LoggedIn += () =>
+        {
+            var mainViewModel = Services.GetRequiredService<MainViewModel>();
+            var mainWindow = new MainWindow(mainViewModel);
+
+            mainViewModel.LogoutRequested += () =>
+            {
+                Services.GetRequiredService<UserSession>().SignOut();
+                ShowLogin();          // сначала новое окно входа, чтобы приложение не закрылось
+                mainWindow.Close();
+            };
+
+            mainWindow.Show();
+            loginWindow.Close();
+        };
+
+        loginWindow.Show();
     }
 
     protected override void OnExit(ExitEventArgs e)

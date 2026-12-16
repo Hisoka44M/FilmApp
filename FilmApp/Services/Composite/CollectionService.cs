@@ -6,6 +6,22 @@ using Microsoft.Extensions.Logging;
 
 namespace FilmApp.Services;
 
+/// <summary>Карточка фильма для показа на странице подборки.</summary>
+public record MovieCardInfo(int MovieID, string Title, string? PosterUrl, string InfoText);
+
+/// <summary>Блок вложенной подборки: название, сколько в ней разных фильмов и несколько фильмов для превью.</summary>
+public record CollectionSectionInfo(int CollectionID, string Name, int MovieCount, List<MovieCardInfo> Preview);
+
+/// <summary>Всё, что показывает страница подборки: блоки вложенных подборок и собственные фильмы.</summary>
+public record CollectionPageInfo(int CollectionID, string Name, string? Description, int TotalMovies,
+    List<CollectionSectionInfo> Sections, List<MovieCardInfo> Movies);
+
+/// <summary>Краткие сведения о подборке для списка: сколько в ней разных фильмов (с вложенными) и вложенных подборок.</summary>
+public record CollectionSummary(int CollectionID, string Name, string? Description, int MovieCount, int ChildCount);
+
+/// <summary>Элемент подборки для показа в списке: фильм или вложенная подборка.</summary>
+public record CollectionItemInfo(int ItemID, int? MovieID, int? ChildCollectionID, string Title, string Subtitle);
+
 /// <summary>Результат создания подборки: сама подборка либо сообщение об ошибке.</summary>
 public record CollectionResult(bool Success, Collection? Collection, string? Error)
 {
@@ -85,10 +101,47 @@ public class CollectionService
             if (collection is null)
                 return OperationResult.Fail(NotFound);
 
-            _db.Collections.Remove(collection);
+            var links = await _db.CollectionItems.AsNoTracking()
+                .Where(i => i.ChildCollectionID != null && i.Collection.UserID == userId)
+                .Select(i => new { i.CollectionID, i.ChildCollectionID })
+                .ToListAsync();
+
+            var toDelete = new HashSet<int> { collectionId };
+            bool changed;
+            do
+            {
+                changed = false;
+                var candidates = links
+                    .Where(l => toDelete.Contains(l.CollectionID))
+                    .Select(l => l.ChildCollectionID!.Value)
+                    .Distinct()
+                    .ToList();
+
+                foreach (int childId in candidates)
+                {
+                    if (toDelete.Contains(childId))
+                        continue;
+
+                    // Вложенную подборку удаляем, только если на неё не ссылается подборка вне удаляемой ветки
+                    bool usedElsewhere = links.Any(l => l.ChildCollectionID == childId
+                                                        && !toDelete.Contains(l.CollectionID));
+                    if (!usedElsewhere)
+                    {
+                        toDelete.Add(childId);
+                        changed = true;
+                    }
+                }
+            }
+            while (changed);
+
+            var doomed = await _db.Collections
+                .Where(c => c.UserID == userId && toDelete.Contains(c.CollectionID))
+                .ToListAsync();
+            _db.Collections.RemoveRange(doomed);
             await _db.SaveChangesAsync();
             return OperationResult.Ok();
         }
+
         catch (Exception ex)
         {
             _log.LogError(ex, "Ошибка при удалении подборки {Id}", collectionId);
@@ -169,6 +222,179 @@ public class CollectionService
     {
         var list = await _db.Collections.AsNoTracking().Where(c => c.UserID == userId).ToListAsync();
         return list.OrderBy(c => c.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+    }
+
+    /// <summary>Подборки пользователя с количеством разных фильмов (с учётом вложенных) и вложенных подборок.</summary>
+    public async Task<List<CollectionSummary>> GetSummariesAsync(int userId)
+    {
+        var collections = await _db.Collections.AsNoTracking().Where(c => c.UserID == userId).ToListAsync();
+        var items = await _db.CollectionItems.AsNoTracking()
+            .Where(i => i.Collection.UserID == userId).ToListAsync();
+        var byParent = items.ToLookup(i => i.CollectionID);
+
+        void Collect(int id, HashSet<int> visited, HashSet<int> movies)
+        {
+            if (!visited.Add(id))
+                return;
+            foreach (var item in byParent[id])
+            {
+                if (item.MovieID is int movieId)
+                    movies.Add(movieId);
+                else if (item.ChildCollectionID is int childId)
+                    Collect(childId, visited, movies);
+            }
+        }
+
+        return collections
+            .OrderBy(c => c.Name, StringComparer.CurrentCultureIgnoreCase)
+            .Select(c =>
+            {
+                var movies = new HashSet<int>();
+                Collect(c.CollectionID, new HashSet<int>(), movies);
+                int children = byParent[c.CollectionID].Count(i => i.ChildCollectionID != null);
+                return new CollectionSummary(c.CollectionID, c.Name, c.Description, movies.Count, children);
+            })
+            .ToList();
+    }
+
+    /// <summary>Элементы подборки в порядке добавления. Null, если подборки нет или она чужая.</summary>
+    public async Task<List<CollectionItemInfo>?> GetItemsAsync(int userId, int collectionId)
+    {
+        if (await FindOwnedAsync(userId, collectionId) is null)
+            return null;
+
+        var items = await _db.CollectionItems.AsNoTracking()
+            .Include(i => i.Movie)
+            .Include(i => i.ChildCollection)
+            .Where(i => i.CollectionID == collectionId)
+            .OrderBy(i => i.ItemID)
+            .ToListAsync();
+
+        return items.Select(i => i.Movie is not null
+                ? new CollectionItemInfo(i.ItemID, i.MovieID, null, i.Movie.Title,
+                    i.Movie.ReleaseYear is int year ? $"Фильм · {year}" : "Фильм")
+                : new CollectionItemInfo(i.ItemID, null, i.ChildCollectionID, i.ChildCollection!.Name, "Подборка"))
+            .ToList();
+    }
+
+    /// <summary>Создаёт новую подборку сразу внутри родительской</summary>
+    public async Task<CollectionResult> CreateChildAsync(int userId, int parentId, string name)
+    {
+        string? error = Validate(name, null, out string cleanName, out string? cleanDesc);
+        if (error is not null)
+            return CollectionResult.Fail(error);
+
+        try
+        {
+            if (await FindOwnedAsync(userId, parentId) is null)
+                return CollectionResult.Fail(NotFound);
+
+            var child = new Collection { UserID = userId, Name = cleanName, Description = cleanDesc };
+            _db.CollectionItems.Add(new CollectionItem { CollectionID = parentId, ChildCollection = child });
+            await _db.SaveChangesAsync();
+            return CollectionResult.Ok(child);
+        }
+        catch (Exception ex)
+        {
+            _log.LogError(ex, "Ошибка при создании вложенной подборки в {Id}", parentId);
+            return CollectionResult.Fail("Не удалось создать вложенную подборку. Подробности в журнале.");
+        }
+    }
+
+    /// <summary>Подборки верхнего уровня: те, что не вложены ни в одну другую.</summary>
+    public async Task<List<CollectionSummary>> GetRootSummariesAsync(int userId)
+    {
+        var all = await GetSummariesAsync(userId);
+
+        var nestedIds = (await _db.CollectionItems.AsNoTracking()
+                .Where(i => i.ChildCollectionID != null && i.Collection.UserID == userId)
+                .Select(i => i.ChildCollectionID)
+                .ToListAsync())
+            .Where(id => id.HasValue)
+            .Select(id => id!.Value)
+            .ToHashSet();
+
+        return all.Where(s => !nestedIds.Contains(s.CollectionID)).ToList();
+    }
+
+    /// <summary>
+    /// Данные страницы подборки: блоки вложенных подборок с превью фильмов и собственные фильмы.
+    /// Null, если подборки нет или она чужая
+    /// </summary>
+    public async Task<CollectionPageInfo?> GetPageAsync(int userId, int collectionId, int previewSize = 5)
+    {
+        var root = await _db.Collections.AsNoTracking()
+            .FirstOrDefaultAsync(c => c.CollectionID == collectionId && c.UserID == userId);
+        if (root is null)
+            return null;
+
+        var names = await _db.Collections.AsNoTracking()
+            .Where(c => c.UserID == userId)
+            .ToDictionaryAsync(c => c.CollectionID, c => c.Name);
+
+        var items = await _db.CollectionItems.AsNoTracking()
+            .Include(i => i.Movie).ThenInclude(m => m!.MovieGenres).ThenInclude(g => g.Genre)
+            .Where(i => i.Collection.UserID == userId)
+            .OrderBy(i => i.ItemID)
+            .ToListAsync();
+        var byParent = items.ToLookup(i => i.CollectionID);
+
+        // Все разные фильмы подборки с учётом вложенных
+        List<Movie> Collect(int id)
+        {
+            var result = new List<Movie>();
+            var seenMovies = new HashSet<int>();
+            var visited = new HashSet<int>();
+
+            void Walk(int current)
+            {
+                if (!visited.Add(current))
+                    return;
+                foreach (var item in byParent[current])
+                {
+                    if (item.Movie is not null)
+                    {
+                        if (seenMovies.Add(item.Movie.MovieID))
+                            result.Add(item.Movie);
+                    }
+                    else if (item.ChildCollectionID is int childId)
+                    {
+                        Walk(childId);
+                    }
+                }
+            }
+
+            Walk(id);
+            return result;
+        }
+
+        var sections = byParent[collectionId]
+            .Where(i => i.ChildCollectionID is not null)
+            .Select(i =>
+            {
+                int childId = i.ChildCollectionID!.Value;
+                var movies = Collect(childId);
+                return new CollectionSectionInfo(childId, names.GetValueOrDefault(childId, "Без названия"),
+                    movies.Count, movies.Take(previewSize).Select(ToCard).ToList());
+            })
+            .ToList();
+
+        var own = byParent[collectionId]
+            .Where(i => i.Movie is not null)
+            .Select(i => ToCard(i.Movie!))
+            .ToList();
+
+        return new CollectionPageInfo(root.CollectionID, root.Name, root.Description,
+            Collect(collectionId).Count, sections, own);
+    }
+
+    private static MovieCardInfo ToCard(Movie movie)
+    {
+        var parts = new List<string>();
+        if (movie.ReleaseYear is int year)
+            parts.Add(year.ToString());
+        parts.AddRange(movie.MovieGenres.Select(g => g.Genre.GenreName).Take(2));
+        return new MovieCardInfo(movie.MovieID, movie.Title, movie.PosterUrl, string.Join(" · ", parts));
     }
 
     /// <summary>Строит дерево подборки (Компоновщик): листья-фильмы и вложенные подборки. Null, если подборки нет.</summary>
